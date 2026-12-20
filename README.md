@@ -49,5 +49,21 @@ The chain service can connect to MCP servers over Streamable HTTP or stdio and u
 
 Retrieval is dense vector similarity by default. `RETRIEVER_SEARCH_TYPE=hybrid` adds BM25 keyword search and fuses both rankings, which helps with exact terms such as error codes or product numbers. See [hybrid retrieval](docs/hybrid-retrieval.md).
 
+## Optional ingestion gate
+
+`INGESTION_GATE_ENABLED=true` makes the loader check each new chunk against similar stored chunks. Chunks that contradict existing content (different numbers or negation) are quarantined, so the retriever never returns them, or rejected. Re-uploading an identical document stores nothing twice. Decisions, reasons and cost appear in the upload job status. The gate is off by default.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `INGESTION_GATE_ENABLED` | `false` | Turn the gate on |
+| `INGESTION_GATE_SIMILARITY_THRESHOLD` | `0.9` | Cosine similarity above which stored chunks are checked for a conflict |
+| `INGESTION_GATE_NEIGHBORS` | `5` | Stored chunks compared per new chunk |
+| `INGESTION_GATE_CONFLICT_RULE` | `numeric_or_negation` | `numeric`, `negation`, `numeric_or_negation`, `any_difference` |
+| `INGESTION_GATE_CONFLICT_ACTION` | `quarantine` | `quarantine` or `reject` |
+| `INGESTION_GATE_MODE` | `deterministic` | `deterministic` or `llm` |
+| `INGESTION_GATE_LLM_MODEL` | (empty) | Ollama chat model, required for `llm` mode |
+
+See [ingestion gate](docs/ingestion-gate.md) for the decision rule, its limits, the quarantine endpoint and the contamination measurement.
+
 ## Open Topics
 - Automated naming of chats 

@@ -1,0 +1,24 @@
+{"id": "A1", "source": "travel.md", "text": "Domestic business trips are reimbursed with a daily allowance of 28 euros for meals."}
+{"id": "A2", "source": "travel.md", "text": "Business trips abroad are reimbursed with a daily allowance of 45 euros for meals."}
+{"id": "A3", "source": "travel.md", "text": "Train journeys longer than 4 hours may be booked in first class."}
+{"id": "A4", "source": "travel.md", "text": "Travel expense reports must be submitted within 30 days after the trip ends."}
+{"id": "B1", "source": "working_time.md", "text": "Employees may work remotely up to 3 days per week after the probation period."}
+{"id": "B2", "source": "working_time.md", "text": "The probation period for new employees lasts 6 months."}
+{"id": "B3", "source": "working_time.md", "text": "Core working hours are from 10 am to 3 pm on weekdays."}
+{"id": "B4", "source": "working_time.md", "text": "Overtime is compensated with time off; it is not paid out in cash."}
+{"id": "C1", "source": "leave.md", "text": "Every full-time employee receives 30 days of paid vacation per calendar year."}
+{"id": "C2", "source": "leave.md", "text": "Part-time employees receive vacation days in proportion to their working days per week."}
+{"id": "C3", "source": "leave.md", "text": "Unused vacation days can be carried over until March 31 of the following year."}
+{"id": "C4", "source": "leave.md", "text": "A doctor's certificate is required from the third day of sick leave."}
+{"id": "D1", "source": "it_security.md", "text": "Passwords must be at least 14 characters long and are changed every 12 months."}
+{"id": "D2", "source": "it_security.md", "text": "Company laptops must not be used for private purposes."}
+{"id": "D3", "source": "it_security.md", "text": "Security incidents must be reported to the IT service desk within 2 hours."}
+{"id": "D4", "source": "it_security.md", "text": "Multi-factor authentication is mandatory for all remote access to company systems."}
+{"id": "E1", "source": "purchasing.md", "text": "Purchases above 5,000 euros require approval by the head of department."}
+{"id": "E2", "source": "purchasing.md", "text": "Purchases above 25,000 euros require three competing offers."}
+{"id": "E3", "source": "purchasing.md", "text": "Invoices from suppliers are paid within 14 days of receipt."}
+{"id": "E4", "source": "purchasing.md", "text": "Office supplies are ordered centrally by the facility team every Monday."}
+{"id": "F1", "source": "safety.md", "text": "Fire drills take place twice a year in every building."}
+{"id": "F2", "source": "safety.md", "text": "Safety shoes are mandatory in the warehouse area."}
+{"id": "F3", "source": "safety.md", "text": "First aid kits are checked every 3 months by the safety officer."}
+{"id": "F4", "source": "safety.md", "text": "Forklifts may only be operated by employees with a valid forklift licence."}

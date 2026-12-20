@@ -1,10 +1,17 @@
 import os
+import uuid
 from typing import Optional, List
 
 from langchain_core.documents import Document
 from langchain_ollama import OllamaEmbeddings
 from langchain_chroma import Chroma
 from dotenv import load_dotenv
+
+try:
+    from ingestion_gate import QUARANTINE_FLAG, QUARANTINE_REASON, gate_settings, llm_judge, screen_documents
+except ImportError:  # imported as package module (loader.vector_store)
+    from loader.ingestion_gate import (QUARANTINE_FLAG, QUARANTINE_REASON, gate_settings, llm_judge,
+                                       screen_documents)
 
 load_dotenv()
 VECTORSTORE = "local"
@@ -29,8 +36,29 @@ def _embeddings() -> OllamaEmbeddings:
     )
 
 
-def upload_documents_to_vectorstore(all_splits: List[Document], index_name: Optional[str] = None) -> None:
-    """Add document chunks to the configured vector store (local Chroma by default)."""
+def _gated_add(vectorstore, embeddings, documents: List[Document], settings) -> dict:
+    """Screen chunks with the ingestion gate, store the kept ones, return the gate report."""
+    vectors = embeddings.embed_documents([doc.page_content for doc in documents]) if documents else []
+    judge = llm_judge(settings.llm_model) if settings.mode == "llm" else None
+    result = screen_documents(documents, vectors, vectorstore._collection, settings, judge=judge)
+    if result.documents:
+        # Reuse the embeddings computed for screening instead of embedding twice.
+        vectorstore._collection.add(
+            ids=[str(uuid.uuid4()) for _ in result.documents],
+            embeddings=result.embeddings,
+            documents=[doc.page_content for doc in result.documents],
+            metadatas=[doc.metadata for doc in result.documents],
+        )
+    return result.report
+
+
+def upload_documents_to_vectorstore(all_splits: List[Document], index_name: Optional[str] = None) -> Optional[dict]:
+    """Add document chunks to the configured vector store (local Chroma by default).
+
+    With INGESTION_GATE_ENABLED the chunks are screened first (see ingestion_gate.py)
+    and the gate report is returned; with the gate off (default) every chunk is
+    added unchanged and None is returned.
+    """
     if index_name is None:
         index_name = INDEX_NAME
 
@@ -50,7 +78,12 @@ def upload_documents_to_vectorstore(all_splits: List[Document], index_name: Opti
         embedding_function=embeddings,
         persist_directory=VECTORDB_DIR,
     )
-    vectorstore.add_documents(documents)
+    settings = gate_settings()
+    report = None
+    if settings.enabled:
+        report = _gated_add(vectorstore, embeddings, documents, settings)
+    else:
+        vectorstore.add_documents(documents)
 
     # Persist compatibility across Chroma versions:
     # - chromadb <0.5 used client.persist()
@@ -67,7 +100,35 @@ def upload_documents_to_vectorstore(all_splits: List[Document], index_name: Opti
             client.persist()  # type: ignore[attr-defined]
         except Exception:
             pass
-    print(f"Successfully uploaded {len(documents)} documents to local Chroma store.")
+    if report is None:
+        print(f"Successfully uploaded {len(documents)} documents to local Chroma store.")
+    else:
+        print(f"Ingestion gate stored {report['stored']} of {len(documents)} chunks "
+              f"(quarantined={report['quarantined']}, rejected={report['rejected']}, "
+              f"duplicates={report['duplicates']}).")
+    return report
+
+
+def list_quarantined_chunks(limit: int = 100, index_name: Optional[str] = None) -> dict:
+    """Chunks the ingestion gate quarantined (stored, excluded from retrieval), for human review."""
+    vectorstore = Chroma(
+        collection_name=index_name or INDEX_NAME,
+        embedding_function=_embeddings(),
+        persist_directory=VECTORDB_DIR,
+    )
+    where = {QUARANTINE_FLAG: True}
+    total = len(vectorstore.get(where=where, include=[])["ids"])
+    data = vectorstore.get(where=where, limit=limit, include=["documents", "metadatas"])
+    chunks = [
+        {
+            "id": chunk_id,
+            "source": (meta or {}).get("source", "unknown"),
+            "reason": (meta or {}).get(QUARANTINE_REASON, ""),
+            "content": text or "",
+        }
+        for chunk_id, text, meta in zip(data["ids"], data["documents"], data["metadatas"])
+    ]
+    return {"total": total, "chunks": chunks}
 
 
 def get_full_document_content(document_source: str) -> Optional[str]:

@@ -1,4 +1,5 @@
 import os
+from typing import Optional
 from tqdm import tqdm
 from langchain_core.document_loaders.base import BaseLoader
 from langchain_core.documents import Document
@@ -40,7 +41,7 @@ class MultiEncodingLoader(BaseLoader):
         raise RuntimeError(f"Error loading {self.file_path} with encodings {self.encodings}")
     
 
-def upload_all_docs_to_vector_store(root_path: str = r".\test_documents", document_tag: str = None, chunk_size: int = 2000, chunk_overlap: int = 200) -> None:
+def upload_all_docs_to_vector_store(root_path: str = r".\test_documents", document_tag: str = None, chunk_size: int = 2000, chunk_overlap: int = 200) -> Optional[dict]:
     """
     Uploads all documents from the specified root path to the local Chroma vector store.
     This function loads documents from the given directory, splits them into chunks using
@@ -53,7 +54,7 @@ def upload_all_docs_to_vector_store(root_path: str = r".\test_documents", docume
         document_tag (str, optional): An optional tag to filter or identify documents.
             Defaults to None.
     Returns:
-        None
+        The ingestion gate report (dict) when INGESTION_GATE_ENABLED is set, else None.
     Side Effects:
         Prints a message if no documents are found.
     Uploads document chunks to the local index specified in INDEX_NAME environment variable.
@@ -62,12 +63,12 @@ def upload_all_docs_to_vector_store(root_path: str = r".\test_documents", docume
     documents = load_docs_from_dict(root_path, document_tag=document_tag)
     if not documents:
         print("Keine Dokumente zum Hochladen gefunden.")
-        return
+        return None
     
     text_splitter = RecursiveCharacterTextSplitter(chunk_size=chunk_size, chunk_overlap=chunk_overlap)
     all_splits = text_splitter.split_documents(documents)
 
-    upload_documents_to_vectorstore(all_splits=all_splits, index_name=INDEX_NAME)
+    return upload_documents_to_vectorstore(all_splits=all_splits, index_name=INDEX_NAME)
 
 
 def load_docs_from_dict(root_path : str = r".\test_documents", document_tag: str = "General") -> list:

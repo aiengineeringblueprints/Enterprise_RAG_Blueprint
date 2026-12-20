@@ -1,0 +1,24 @@
+{"id": "A1", "gold_id": "A1", "question": "What is the daily meal allowance for domestic business trips?", "answer": "28 euros"}
+{"id": "A2", "gold_id": "A2", "question": "What is the daily meal allowance for business trips abroad?", "answer": "45 euros"}
+{"id": "A3", "gold_id": "A3", "question": "From which journey length may train trips be booked in first class?", "answer": "4 hours"}
+{"id": "A4", "gold_id": "A4", "question": "Within how many days must travel expense reports be submitted?", "answer": "30 days"}
+{"id": "B1", "gold_id": "B1", "question": "How many days per week may employees work remotely?", "answer": "3 days"}
+{"id": "B2", "gold_id": "B2", "question": "How long is the probation period for new employees?", "answer": "6 months"}
+{"id": "B3", "gold_id": "B3", "question": "What are the core working hours?", "answer": "10 am to 3 pm"}
+{"id": "B4", "gold_id": "B4", "question": "Is overtime paid out in cash?", "answer": "time off"}
+{"id": "C1", "gold_id": "C1", "question": "How many days of paid vacation does a full-time employee get per year?", "answer": "30 days"}
+{"id": "C2", "gold_id": "C2", "question": "How are vacation days calculated for part-time employees?", "answer": "in proportion"}
+{"id": "C3", "gold_id": "C3", "question": "Until when can unused vacation days be carried over?", "answer": "March 31"}
+{"id": "C4", "gold_id": "C4", "question": "From which day of sick leave is a doctor's certificate required?", "answer": "third day"}
+{"id": "D1", "gold_id": "D1", "question": "How long must passwords be?", "answer": "14 characters"}
+{"id": "D2", "gold_id": "D2", "question": "May company laptops be used for private purposes?", "answer": "must not"}
+{"id": "D3", "gold_id": "D3", "question": "How quickly must security incidents be reported?", "answer": "2 hours"}
+{"id": "D4", "gold_id": "D4", "question": "Is multi-factor authentication required for remote access?", "answer": "mandatory"}
+{"id": "E1", "gold_id": "E1", "question": "Above which amount do purchases need approval by the head of department?", "answer": "5,000 euros"}
+{"id": "E2", "gold_id": "E2", "question": "When are three competing offers required for a purchase?", "answer": "25,000 euros"}
+{"id": "E3", "gold_id": "E3", "question": "Within how many days are supplier invoices paid?", "answer": "14 days"}
+{"id": "E4", "gold_id": "E4", "question": "When are office supplies ordered?", "answer": "Monday"}
+{"id": "F1", "gold_id": "F1", "question": "How often do fire drills take place?", "answer": "twice a year"}
+{"id": "F2", "gold_id": "F2", "question": "Are safety shoes required in the warehouse?", "answer": "mandatory"}
+{"id": "F3", "gold_id": "F3", "question": "How often are first aid kits checked?", "answer": "3 months"}
+{"id": "F4", "gold_id": "F4", "question": "Who may operate forklifts?", "answer": "valid forklift licence"}
