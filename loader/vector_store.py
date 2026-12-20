@@ -109,13 +109,41 @@ def upload_documents_to_vectorstore(all_splits: List[Document], index_name: Opti
     return report
 
 
-def list_quarantined_chunks(limit: int = 100, index_name: Optional[str] = None) -> dict:
-    """Chunks the ingestion gate quarantined (stored, excluded from retrieval), for human review."""
-    vectorstore = Chroma(
+def _gate_vectorstore(index_name: Optional[str]) -> Chroma:
+    return Chroma(
         collection_name=index_name or INDEX_NAME,
         embedding_function=_embeddings(),
         persist_directory=VECTORDB_DIR,
     )
+
+
+def _is_quarantined(vectorstore: Chroma, chunk_id: str) -> bool:
+    found = vectorstore.get(ids=[chunk_id], include=["metadatas"])
+    return bool(found["ids"]) and (found["metadatas"][0] or {}).get(QUARANTINE_FLAG) is True
+
+
+def release_quarantined_chunk(chunk_id: str, index_name: Optional[str] = None) -> bool:
+    """Make a quarantined chunk retrievable again; False if it is not quarantined."""
+    vectorstore = _gate_vectorstore(index_name)
+    if not _is_quarantined(vectorstore, chunk_id):
+        return False
+    # Chroma merges metadata on update; None removes a key.
+    vectorstore._collection.update(ids=[chunk_id], metadatas=[{QUARANTINE_FLAG: None, QUARANTINE_REASON: None}])
+    return True
+
+
+def delete_quarantined_chunk(chunk_id: str, index_name: Optional[str] = None) -> bool:
+    """Remove a quarantined chunk from the store; False if it is not quarantined."""
+    vectorstore = _gate_vectorstore(index_name)
+    if not _is_quarantined(vectorstore, chunk_id):
+        return False
+    vectorstore.delete(ids=[chunk_id])
+    return True
+
+
+def list_quarantined_chunks(limit: int = 100, index_name: Optional[str] = None) -> dict:
+    """Chunks the ingestion gate quarantined (stored, excluded from retrieval), for human review."""
+    vectorstore = _gate_vectorstore(index_name)
     where = {QUARANTINE_FLAG: True}
     total = len(vectorstore.get(where=where, include=[])["ids"])
     data = vectorstore.get(where=where, limit=limit, include=["documents", "metadatas"])

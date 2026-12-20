@@ -76,6 +76,36 @@ def test_quarantined_chunk_is_excluded_with_a_reused_vectorstore(store):
     assert found == {TRUSTED, OTHER}
 
 
+@pytest.mark.parametrize("search_type", ["similarity", "hybrid"])
+def test_chunk_quarantined_after_the_retriever_was_built_is_excluded(tmp_path, monkeypatch, search_type):
+    from langchain_chroma import Chroma
+
+    monkeypatch.setattr(retriever_module, "VECTORDB_DIR", str(tmp_path))
+    monkeypatch.setenv("RETRIEVER_SEARCH_TYPE", search_type)
+    embeddings = RemoteEmbeddings()
+    vectorstore = Chroma(collection_name=INDEX, embedding_function=embeddings, persist_directory=str(tmp_path))
+    vectorstore.add_texts([TRUSTED, OTHER], metadatas=[{"category_bitmask": IT}, {"category_bitmask": IT}])
+    retriever = create_retriever(returned_docs=3, user_roles=["admin"], existing_vectorstore=vectorstore)
+
+    vectorstore.add_texts([POISONED], metadatas=[{"category_bitmask": IT, "ingestion_quarantined": True}])
+
+    assert _contents(retriever) == {TRUSTED, OTHER}
+
+
+def test_collection_without_gate_metadata_returns_all_chunks(tmp_path, monkeypatch):
+    from langchain_chroma import Chroma
+
+    monkeypatch.setattr(retriever_module, "VECTORDB_DIR", str(tmp_path))
+    monkeypatch.delenv("RETRIEVER_SEARCH_TYPE", raising=False)
+    embeddings = RemoteEmbeddings()
+    vectorstore = Chroma(collection_name=INDEX, embedding_function=embeddings, persist_directory=str(tmp_path))
+    vectorstore.add_texts([TRUSTED, POISONED, OTHER])
+
+    found = _contents(create_retriever(returned_docs=3, user_roles=["admin"], existing_vectorstore=vectorstore))
+
+    assert found == {TRUSTED, POISONED, OTHER}
+
+
 def test_role_filter_still_applies_next_to_the_quarantine_filter(tmp_path, monkeypatch):
     from langchain_chroma import Chroma
 

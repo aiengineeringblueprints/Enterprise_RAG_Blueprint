@@ -63,7 +63,7 @@ Retrieval is dense vector similarity by default. `RETRIEVER_SEARCH_TYPE=hybrid` 
 | `INGESTION_GATE_MODE` | `deterministic` | `deterministic` or `llm` |
 | `INGESTION_GATE_LLM_MODEL` | (empty) | Ollama chat model, required for `llm` mode |
 
-See [ingestion gate](docs/ingestion-gate.md) for the decision rule, its limits, the quarantine endpoint and the contamination measurement.
+See [ingestion gate](docs/ingestion-gate.md) for the decision rule, its limits, the quarantine review endpoints and the contamination measurement.
 
 ## Open Topics
 - Automated naming of chats 

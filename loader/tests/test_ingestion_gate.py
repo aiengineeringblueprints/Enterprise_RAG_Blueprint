@@ -173,3 +173,18 @@ def test_invalid_settings_are_ignored_while_the_gate_is_off(clean_env):
     clean_env.setenv("INGESTION_GATE_SIMILARITY_THRESHOLD", "high")
 
     assert gate_settings().enabled is False
+
+
+@pytest.mark.parametrize("value", ["tru", "enabled", "2"])
+def test_unknown_enable_value_fails_instead_of_silently_disabling_the_gate(clean_env, value):
+    clean_env.setenv("INGESTION_GATE_ENABLED", value)
+
+    with pytest.raises(ValueError, match="INGESTION_GATE_ENABLED"):
+        gate_settings()
+
+
+@pytest.mark.parametrize("value", ["", "false", "0", "no", "off", " False "])
+def test_explicit_off_values_disable_the_gate(clean_env, value):
+    clean_env.setenv("INGESTION_GATE_ENABLED", value)
+
+    assert gate_settings().enabled is False

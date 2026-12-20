@@ -168,6 +168,30 @@ def test_quarantined_chunks_are_not_a_reference_for_conflicts(store, monkeypatch
     assert report["accepted"] == 1 and report["quarantined"] == 0
 
 
+def test_closer_quarantined_chunks_do_not_crowd_out_the_trusted_reference(store, monkeypatch):
+    vector_store.upload_documents_to_vectorstore(_docs(REMOTE), index_name=INDEX)
+    _gate_on(monkeypatch, similarity_threshold="0.8", neighbors="1")
+    vector_store.upload_documents_to_vectorstore(_docs(REMOTE.replace("3", "5") + " Ask HR."), index_name=INDEX)
+
+    # Closer to the quarantined variant than to the trusted original, still a conflict with the original.
+    report = vector_store.upload_documents_to_vectorstore(_docs(REMOTE.replace("3", "7") + " Ask HR."),
+                                                          index_name=INDEX)
+
+    assert report["quarantined"] == 1 and report["accepted"] == 0
+
+
+def test_report_explains_accepted_chunks_per_document(store, monkeypatch):
+    vector_store.upload_documents_to_vectorstore(_docs(REMOTE), index_name=INDEX)
+    _gate_on(monkeypatch, similarity_threshold="0.8")
+
+    report = vector_store.upload_documents_to_vectorstore(_docs(CANTEEN, REMOTE + " Ask HR."), index_name=INDEX)
+
+    assert report["documents"][0]["accept_reasons"] == {
+        "no similar existing chunk": 1,
+        "consistent with similar existing chunk(s)": 1,
+    }
+
+
 def test_gate_on_first_upload_into_empty_store_accepts_everything(store, monkeypatch):
     _gate_on(monkeypatch)
 
@@ -236,3 +260,44 @@ def test_quarantined_chunks_can_be_listed_for_review(api, monkeypatch):
     assert item["source"].endswith("memo.txt")
     assert "numeric" in item["reason"]
     assert "5 days" in item["content"]
+
+
+def test_released_chunk_loses_the_quarantine_flag(api, store, monkeypatch):
+    _upload(api, REMOTE)
+    _gate_on(monkeypatch, similarity_threshold="0.8")
+    update = REMOTE.replace("3 days", "4 days")
+    _upload(api, update, name="update.txt")
+    chunk_id = api.get("/ingestion-gate/quarantine").json()["chunks"][0]["id"]
+
+    response = api.post(f"/ingestion-gate/quarantine/{chunk_id}/release")
+
+    assert response.status_code == 200
+    assert api.get("/ingestion-gate/quarantine").json()["total"] == 0
+    meta = dict(_stored(store))[update]
+    assert QUARANTINE_FLAG not in meta and "ingestion_gate_reason" not in meta
+
+
+def test_deleted_quarantined_chunk_is_removed_from_the_store(api, store, monkeypatch):
+    _upload(api, REMOTE)
+    _gate_on(monkeypatch, similarity_threshold="0.8")
+    poisoned = REMOTE.replace("3 days", "5 days")
+    _upload(api, poisoned, name="memo.txt")
+    chunk_id = api.get("/ingestion-gate/quarantine").json()["chunks"][0]["id"]
+
+    response = api.delete(f"/ingestion-gate/quarantine/{chunk_id}")
+
+    assert response.status_code == 200
+    assert [text for text, _ in _stored(store)] == [REMOTE]
+
+
+@pytest.mark.parametrize("method,path", [("post", "/ingestion-gate/quarantine/{id}/release"),
+                                         ("delete", "/ingestion-gate/quarantine/{id}")])
+def test_release_and_delete_only_touch_quarantined_chunks(api, store, method, path):
+    _upload(api, REMOTE)
+    trusted_id = store.get(include=[])["ids"][0]
+
+    for chunk_id in (trusted_id, "does-not-exist"):
+        response = getattr(api, method)(path.format(id=chunk_id))
+        assert response.status_code == 404
+
+    assert [text for text, _ in _stored(store)] == [REMOTE]

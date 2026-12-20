@@ -53,32 +53,20 @@ def hybrid_fetch_k():
 QUARANTINE_FLAG = "ingestion_quarantined"
 
 
-def _has_quarantined_chunks(vectorstore) -> bool:
-    """True if the collection holds chunks the ingestion gate quarantined."""
-    try:
-        found = vectorstore.get(where={QUARANTINE_FLAG: True}, limit=1, include=[])
-    except Exception as exc:  # unreadable store: exclude to be safe
-        print(f"Quarantine check failed, excluding quarantined chunks: {exc}")
-        return True
-    ids = found.get("ids") if isinstance(found, dict) else None
-    return isinstance(ids, list) and len(ids) > 0
+def _exclude_quarantined(where):
+    """Add the quarantine exclusion to the role filter ``where`` (None = no role filter).
 
-
-def _exclude_quarantined(vectorstore, where):
-    """Add the quarantine exclusion to ``where`` only if quarantined chunks exist.
-
-    Collections without quarantined chunks (gate never enabled) are queried
-    exactly as before. ``$ne`` also matches chunks without the flag.
+    Applied on every search so chunks quarantined after the retriever was built
+    are excluded too. ``$ne`` also matches chunks without the flag, so
+    collections that never used the gate return the same results.
     """
-    if not _has_quarantined_chunks(vectorstore):
-        return where
     exclusion = {QUARANTINE_FLAG: {"$ne": True}}
     return exclusion if where is None else {"$and": [where, exclusion]}
 
 
 def _search_retriever(vectorstore, k: int, where: dict = None):
     """Retriever for the configured search type; ``where`` is the role filter (None = no filter)."""
-    where = _exclude_quarantined(vectorstore, where)
+    where = _exclude_quarantined(where)
     if retriever_search_type() == "hybrid":
         return HybridRetriever(
             vectorstore=vectorstore,

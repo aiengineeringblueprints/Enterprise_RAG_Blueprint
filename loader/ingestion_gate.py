@@ -73,8 +73,18 @@ class ChunkDecision:
     similarity: Optional[float] = None
 
 
+_TRUE_VALUES = ("1", "true", "yes", "on")
+_FALSE_VALUES = ("", "0", "false", "no", "off")
+
+
 def _env_flag(name: str) -> bool:
-    return (os.environ.get(name) or "").strip().lower() in ("1", "true", "yes", "on")
+    """Boolean env var; unknown values raise so a typo never silently disables the gate."""
+    value = (os.environ.get(name) or "").strip().lower()
+    if value in _TRUE_VALUES:
+        return True
+    if value in _FALSE_VALUES:
+        return False
+    raise ValueError(f"{name} must be one of {_TRUE_VALUES + _FALSE_VALUES[1:]}, got {value!r}")
 
 
 def _choice(name: str, default: str, allowed: Sequence[str]) -> str:
@@ -161,6 +171,10 @@ def _rule_conflict(rule: str, new_text: str, existing_text: str) -> Optional[str
     return None
 
 
+ACCEPT_NO_NEIGHBOR = "no similar existing chunk"
+ACCEPT_CONSISTENT = "consistent with similar existing chunk(s)"
+
+
 def decide(
     new_text: str,
     neighbors: Sequence[Neighbor],
@@ -184,7 +198,7 @@ def decide(
                       if not n.quarantined and n.similarity >= settings.similarity_threshold),
                      key=lambda n: n.similarity, reverse=True)
     if not similar:
-        return ChunkDecision("accept", "no similar existing chunk")
+        return ChunkDecision("accept", ACCEPT_NO_NEIGHBOR)
 
     for neighbor in similar:
         if settings.mode == "llm":
@@ -200,8 +214,7 @@ def decide(
                 conflicting_source=neighbor.source,
                 similarity=neighbor.similarity,
             )
-    return ChunkDecision("accept", f"consistent with {len(similar)} similar existing chunk(s)",
-                         similarity=similar[0].similarity)
+    return ChunkDecision("accept", ACCEPT_CONSISTENT, similarity=similar[0].similarity)
 
 
 # --- screening a batch against the store ----------------------------------------
@@ -223,11 +236,12 @@ def _cosine(a, b) -> float:
     return dot / (norm_a * norm_b)
 
 
-def _nearest(collection, vectors: list, n_results: int) -> List[List[Neighbor]]:
-    """Nearest existing chunks per vector (quarantined ones included, flagged)."""
+def _nearest(collection, vectors: list, n_results: int, where: dict) -> List[List[Neighbor]]:
+    """Nearest existing chunks per vector among those matching ``where``."""
     found = collection.query(
         query_embeddings=vectors,
         n_results=n_results,
+        where=where,
         include=["documents", "metadatas", "embeddings"],
     )
     result = []
@@ -245,6 +259,27 @@ def _nearest(collection, vectors: list, n_results: int) -> List[List[Neighbor]]:
     return result
 
 
+def _counters() -> dict:
+    return {"accepted": 0, "quarantined": 0, "rejected": 0, "duplicates": 0}
+
+
+def _neighbors(collection, vectors: list, n_results: int):
+    """Neighbors per vector and the number of extra searches run.
+
+    Trusted (non-quarantined) chunks are searched separately, so closer
+    quarantined chunks cannot push the trusted reference out of the shortlist.
+    Quarantined chunks are only looked up for duplicate detection.
+    """
+    if not vectors or not collection.count():
+        return [[] for _ in vectors], 0
+    trusted = _nearest(collection, vectors, n_results, {QUARANTINE_FLAG: {"$ne": True}})
+    searches = len(vectors)
+    if not collection.get(where={QUARANTINE_FLAG: True}, limit=1, include=[])["ids"]:
+        return trusted, searches
+    quarantined = _nearest(collection, vectors, 1, {QUARANTINE_FLAG: True})
+    return [t + q for t, q in zip(trusted, quarantined)], searches + len(vectors)
+
+
 def screen_documents(documents: list, vectors: list, collection, settings: GateSettings,
                      judge: Optional[ConflictJudge] = None) -> GateResult:
     """Screen new chunks against the existing collection; return what to store and a report.
@@ -253,26 +288,26 @@ def screen_documents(documents: list, vectors: list, collection, settings: GateS
     and reason in their metadata, rejected chunks and duplicates are dropped.
     """
     started = time.perf_counter()
-    existing = collection.count()
-    neighbors_per_chunk = (_nearest(collection, vectors, min(settings.neighbors, existing))
-                           if existing and documents else [[] for _ in documents])
-    searches = len(documents) if existing else 0
+    neighbors_per_chunk, searches = _neighbors(collection, vectors, settings.neighbors)
 
     result = GateResult()
-    totals = {"accepted": 0, "quarantined": 0, "rejected": 0, "duplicates": 0}
+    totals = _counters()
     per_source: dict = {}
     for doc, vector, neighbors in zip(documents, vectors, neighbors_per_chunk):
         decision = decide(doc.page_content, neighbors, settings, judge=judge)
         source = str((doc.metadata or {}).get("source", "unknown"))
-        entry = per_source.setdefault(source, {"source": source, "accepted": 0, "quarantined": 0,
-                                               "rejected": 0, "duplicates": 0, "reasons": []})
+        entry = per_source.setdefault(source, {"source": source, **_counters(), "reasons": [],
+                                               "accept_reasons": {}})
         key = {"accept": "accepted", "quarantine": "quarantined", "reject": "rejected"}[decision.decision]
         totals[key] += 1
         entry[key] += 1
         if decision.duplicate:
             totals["duplicates"] += 1
             entry["duplicates"] += 1
-        if decision.decision != "accept" or decision.duplicate:
+        if decision.decision == "accept" and not decision.duplicate:
+            # Routine accepts are counted per reason; listing each would bloat large uploads.
+            entry["accept_reasons"][decision.reason] = entry["accept_reasons"].get(decision.reason, 0) + 1
+        else:
             entry["reasons"].append(f"{decision.decision}: {decision.reason}")
         if decision.duplicate or decision.decision == "reject":
             continue
@@ -302,6 +337,8 @@ def screen_documents(documents: list, vectors: list, collection, settings: GateS
               f"duplicates={entry['duplicates']}")
         for reason in entry["reasons"]:
             print(f"[ingestion-gate]   {reason}")
+        for reason, count in entry["accept_reasons"].items():
+            print(f"[ingestion-gate]   accept: {reason} ({count} chunk(s))")
     return result
 
 
@@ -309,7 +346,11 @@ def llm_judge(model: str) -> ConflictJudge:
     """Conflict judge backed by an Ollama chat model (INGESTION_GATE_MODE=llm only)."""
     from langchain_ollama import ChatOllama
 
-    llm = ChatOllama(base_url=os.environ.get("OLLAMA_BASE_URL"), model=model, temperature=0)
+    options = {}
+    api_key = os.environ.get("OLLAMA_API_KEY")
+    if api_key:  # Ollama behind an authenticating proxy, as for the embeddings
+        options["client_kwargs"] = {"headers": {"Authorization": f"Bearer {api_key}"}}
+    llm = ChatOllama(base_url=os.environ.get("OLLAMA_BASE_URL"), model=model, temperature=0, **options)
 
     def judge(new_text: str, existing_text: str) -> bool:
         prompt = (

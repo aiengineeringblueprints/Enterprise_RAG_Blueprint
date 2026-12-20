@@ -613,6 +613,22 @@ async def list_quarantine(limit: int = 100):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error listing quarantined chunks: {str(e)}")
 
+@app.post("/ingestion-gate/quarantine/{chunk_id}/release")
+async def release_quarantine(chunk_id: str):
+    """Release a quarantined chunk after review: it becomes retrievable again."""
+    from vector_store import release_quarantined_chunk
+    if not release_quarantined_chunk(chunk_id):
+        raise HTTPException(status_code=404, detail=f"No quarantined chunk with id {chunk_id}")
+    return {"id": chunk_id, "released": True}
+
+@app.delete("/ingestion-gate/quarantine/{chunk_id}")
+async def delete_quarantine(chunk_id: str):
+    """Delete a quarantined chunk after review."""
+    from vector_store import delete_quarantined_chunk
+    if not delete_quarantined_chunk(chunk_id):
+        raise HTTPException(status_code=404, detail=f"No quarantined chunk with id {chunk_id}")
+    return {"id": chunk_id, "deleted": True}
+
 @app.get("/debug/list_sources")
 async def list_document_sources():
     """

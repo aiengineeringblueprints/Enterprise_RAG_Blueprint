@@ -244,7 +244,10 @@ def _markdown(results: dict) -> str:
 def _generator(model: str):
     from langchain_ollama import ChatOllama
 
-    llm = ChatOllama(base_url=os.environ.get("OLLAMA_BASE_URL"), model=model, temperature=0)
+    options = {}
+    if os.environ.get("OLLAMA_API_KEY"):
+        options["client_kwargs"] = {"headers": {"Authorization": f"Bearer {os.environ['OLLAMA_API_KEY']}"}}
+    llm = ChatOllama(base_url=os.environ.get("OLLAMA_BASE_URL"), model=model, temperature=0, **options)
 
     def generate(question: str, context: str) -> str:
         prompt = ("Answer the question using only the context. Answer in one short sentence.\n\n"
