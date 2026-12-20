@@ -48,8 +48,25 @@ def hybrid_fetch_k():
     return fetch_k
 
 
+# Metadata flag set by the loader's ingestion gate (loader/ingestion_gate.py).
+# NOTE: must stay in sync with QUARANTINE_FLAG there (copied for service isolation).
+QUARANTINE_FLAG = "ingestion_quarantined"
+
+
+def _exclude_quarantined(where):
+    """Add the quarantine exclusion to the role filter ``where`` (None = no role filter).
+
+    Applied on every search so chunks quarantined after the retriever was built
+    are excluded too. ``$ne`` also matches chunks without the flag, so
+    collections that never used the gate return the same results.
+    """
+    exclusion = {QUARANTINE_FLAG: {"$ne": True}}
+    return exclusion if where is None else {"$and": [where, exclusion]}
+
+
 def _search_retriever(vectorstore, k: int, where: dict = None):
     """Retriever for the configured search type; ``where`` is the role filter (None = no filter)."""
+    where = _exclude_quarantined(where)
     if retriever_search_type() == "hybrid":
         return HybridRetriever(
             vectorstore=vectorstore,

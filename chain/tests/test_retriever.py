@@ -126,7 +126,8 @@ class TestCreateRetriever:
         
         call_args = mock_vectorstore.as_retriever.call_args
         assert call_args[1]['search_type'] == 'similarity'
-        assert 'filter' not in call_args[1]['search_kwargs']
+        # Admins have no role filter; only quarantined chunks are excluded.
+        assert call_args[1]['search_kwargs']['filter'] == {'ingestion_quarantined': {'$ne': True}}
         
     @patch('retriever.Chroma')
     @patch('retriever.OllamaEmbeddings')
@@ -145,7 +146,7 @@ class TestCreateRetriever:
         
         call_args = mock_vectorstore.as_retriever.call_args
         assert 'filter' in call_args[1]['search_kwargs']
-        assert call_args[1]['search_kwargs']['filter'] == {'category_bitmask': 1}
+        assert call_args[1]['search_kwargs']['filter'] == {'$and': [{'category_bitmask': 1}, {'ingestion_quarantined': {'$ne': True}}]}
         
     @patch('retriever.Chroma')
     @patch('retriever.OllamaEmbeddings')
@@ -165,8 +166,7 @@ class TestCreateRetriever:
         call_args = mock_vectorstore.as_retriever.call_args
         expected_bitmask = 128 | 4
         
-        if 'filter' in call_args[1]['search_kwargs']:
-            assert call_args[1]['search_kwargs']['filter']['category_bitmask'] == expected_bitmask
+        assert call_args[1]['search_kwargs']['filter'] == {'$and': [{'category_bitmask': expected_bitmask}, {'ingestion_quarantined': {'$ne': True}}]}
         
     def test_create_retriever_default_parameters(self):
 
@@ -223,7 +223,7 @@ class TestInitFilteredVectorstore:
         mock_vectorstore.as_retriever.assert_called_once()
         call_args = mock_vectorstore.as_retriever.call_args
         assert 'filter' in call_args[1]['search_kwargs']
-        assert call_args[1]['search_kwargs']['filter'] == {'category_bitmask': 128}
+        assert call_args[1]['search_kwargs']['filter'] == {'$and': [{'category_bitmask': 128}, {'ingestion_quarantined': {'$ne': True}}]}
         
     @patch('retriever.os.makedirs')
     @patch('retriever.Chroma')

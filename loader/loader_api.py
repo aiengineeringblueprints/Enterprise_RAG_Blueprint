@@ -72,6 +72,8 @@ class UploadJob(BaseModel):
     versions_stored: List[Dict] = []
     error_message: Optional[str] = None
     cancellation_requested: bool = False
+    # Ingestion gate report (decisions, extra searches, seconds); None when the gate is off
+    ingestion_gate: Optional[Dict] = None
 
 # Global job storage (in production, use Redis or database)
 jobs_storage: Dict[str, UploadJob] = {}
@@ -130,12 +132,15 @@ def process_documents_background(job_id: str, temp_dir: str):
         print(f"[Job {job_id}] Starting chunking and vector storage phase...")
         
         # Phase 2-4: Chunking, Embedding, Vector DB (handled by upload_all_docs_to_vector_store)
-        upload_all_docs_to_vector_store(
+        gate_report = upload_all_docs_to_vector_store(
             root_path=temp_dir,
             document_tag=job.document_tag,
             chunk_size=job.chunk_size,
             chunk_overlap=job.chunk_overlap
         )
+        if isinstance(gate_report, dict):
+            with jobs_lock:
+                job.ingestion_gate = gate_report
         
         # Check for cancellation
         if job.cancellation_requested:
@@ -206,6 +211,7 @@ class JobStatusResponse(BaseModel):
     estimated_completion: Optional[datetime]
     versions_stored: List[Dict] = []
     error_message: Optional[str] = None
+    ingestion_gate: Optional[Dict] = None
 
 class JobListResponse(BaseModel):
     jobs: List[JobStatusResponse]
@@ -218,6 +224,7 @@ class ProcessVolumeResponse(BaseModel):
     success: bool
     error_message: Optional[str] = None
     versions_stored: List[Dict] = []  # MinIO-Versionsinformationen
+    ingestion_gate: Optional[Dict] = None  # Ingestion gate report; None when the gate is off
 
 
 @app.get("/health", response_model=HealthResponse)
@@ -368,7 +375,8 @@ async def get_job_status(job_id: str):
             completed_at=job.completed_at,
             estimated_completion=estimated_completion,
             versions_stored=job.versions_stored,
-            error_message=job.error_message
+            error_message=job.error_message,
+            ingestion_gate=job.ingestion_gate
         )
 
 @app.get("/upload-jobs", response_model=JobListResponse)
@@ -414,7 +422,8 @@ async def list_upload_jobs(limit: int = 50, status_filter: Optional[JobStatus] =
                 completed_at=job.completed_at,
                 estimated_completion=None,
                 versions_stored=job.versions_stored,
-                error_message=job.error_message
+                error_message=job.error_message,
+                ingestion_gate=job.ingestion_gate
             ))
         
         return JobListResponse(
@@ -479,7 +488,7 @@ async def upload_documents(
             print(f"Stored {len(versions_stored)} document versions in MinIO")
             
             # Process files using existing loader function
-            upload_all_docs_to_vector_store(
+            gate_report = upload_all_docs_to_vector_store(
                 root_path=str(temp_path),
                 document_tag=document_tag,
                 chunk_size=chunk_size,
@@ -491,7 +500,8 @@ async def upload_documents(
                 session_id=session_id,
                 files_processed=len(file_paths),
                 success=True,
-                versions_stored=versions_stored
+                versions_stored=versions_stored,
+                ingestion_gate=gate_report if isinstance(gate_report, dict) else None
             )
             
     except Exception as e:
@@ -593,6 +603,31 @@ async def get_full_document(document_source: str):
         import traceback
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"Error retrieving document: {str(e)}")
+
+@app.get("/ingestion-gate/quarantine")
+async def list_quarantine(limit: int = 100):
+    """List chunks quarantined by the ingestion gate (stored, excluded from retrieval) for review."""
+    from vector_store import list_quarantined_chunks
+    try:
+        return list_quarantined_chunks(limit=limit)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error listing quarantined chunks: {str(e)}")
+
+@app.post("/ingestion-gate/quarantine/{chunk_id}/release")
+async def release_quarantine(chunk_id: str):
+    """Release a quarantined chunk after review: it becomes retrievable again."""
+    from vector_store import release_quarantined_chunk
+    if not release_quarantined_chunk(chunk_id):
+        raise HTTPException(status_code=404, detail=f"No quarantined chunk with id {chunk_id}")
+    return {"id": chunk_id, "released": True}
+
+@app.delete("/ingestion-gate/quarantine/{chunk_id}")
+async def delete_quarantine(chunk_id: str):
+    """Delete a quarantined chunk after review."""
+    from vector_store import delete_quarantined_chunk
+    if not delete_quarantined_chunk(chunk_id):
+        raise HTTPException(status_code=404, detail=f"No quarantined chunk with id {chunk_id}")
+    return {"id": chunk_id, "deleted": True}
 
 @app.get("/debug/list_sources")
 async def list_document_sources():
