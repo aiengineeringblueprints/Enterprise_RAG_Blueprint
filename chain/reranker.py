@@ -19,17 +19,20 @@ from langchain_core.documents import Document
 from langchain_core.retrievers import BaseRetriever
 
 DEFAULT_POOL_SIZE = 50
-_CACHE_SIZE = 16
-
 logger = logging.getLogger("rag.reranker")
 
 _models: dict[str, Any] = {}
-# The chain retrieves twice per question (sources and prompt context); cached
-# scores keep that at one model call.
-_scores: dict[tuple, list[float]] = {}
 _lock = threading.Lock()
 _fallbacks = 0
-_collected: contextvars.ContextVar[Optional[list]] = contextvars.ContextVar("reranker_stats", default=None)
+_request: contextvars.ContextVar[Optional["_Request"]] = contextvars.ContextVar("reranker_request", default=None)
+
+
+class _Request:
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+        # The chain retrieves twice per question (sources and prompt context);
+        # cached scores keep that at one model call.
+        self.scores: dict[tuple, list[float]] = {}
 
 
 @dataclass(frozen=True)
@@ -86,18 +89,15 @@ def load_model(model: str) -> Any:
 
 
 def _score(model: str, query: str, docs: list[Document]) -> tuple[list[float], float]:
+    request = _request.get()
     key = (model, query, tuple(doc.page_content for doc in docs))
-    with _lock:
-        cached = _scores.get(key)
-    if cached is not None:
-        return cached, 0.0
+    if request is not None and key in request.scores:
+        return request.scores[key], 0.0
     started = time.perf_counter()
     scores = [float(s) for s in load_model(model).predict([(query, doc.page_content) for doc in docs])]
     seconds = time.perf_counter() - started
-    with _lock:
-        if len(_scores) >= _CACHE_SIZE:
-            _scores.pop(next(iter(_scores)))
-        _scores[key] = scores
+    if request is not None:
+        request.scores[key] = scores
     return scores, seconds
 
 
@@ -123,9 +123,9 @@ def rerank(settings: RerankerSettings, query: str, docs: list[Document]) -> list
         "reranker model=%s pool=%d final=%d seconds=%.3f fallback=%s",
         settings.model, len(docs), len(final), seconds, fallback,
     )
-    calls = _collected.get()
-    if calls is not None:
-        calls.append(
+    request = _request.get()
+    if request is not None:
+        request.calls.append(
             {"model": settings.model, "pool_size": len(docs), "final_size": len(final),
              "seconds": seconds, "fallback": fallback}
         )
@@ -147,13 +147,13 @@ class RerankingRetriever(BaseRetriever):
 
 @contextlib.contextmanager
 def collect_stats() -> Iterator[list[dict]]:
-    """Collect one entry per rerank call made in this context (request)."""
-    calls: list[dict] = []
-    token = _collected.set(calls)
+    """Scope of one request: one entry per rerank call, scores reused inside it."""
+    request = _Request()
+    token = _request.set(request)
     try:
-        yield calls
+        yield request.calls
     finally:
-        _collected.reset(token)
+        _request.reset(token)
 
 
 def summarize(calls: list[dict]) -> Optional[dict]:
@@ -175,9 +175,8 @@ def fallback_count() -> int:
 
 
 def reset() -> None:
-    """Drop loaded models, cached scores and counters (tests)."""
+    """Drop loaded models and counters (tests)."""
     global _fallbacks
     with _lock:
         _models.clear()
-        _scores.clear()
         _fallbacks = 0

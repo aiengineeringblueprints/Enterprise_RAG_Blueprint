@@ -225,6 +225,16 @@ def test_call_llm_reports_the_reranker_and_scores_each_question_once(api, monkey
     assert body["relevant_documents"][0] == f"error->{ERROR_CODE}"
 
 
+def test_each_request_scores_and_times_its_own_candidates(api, monkeypatch):
+    _enable(monkeypatch, pool=3)
+    client = TestClient(api)
+
+    _ask(client)
+    _ask(client)
+
+    assert FakeCrossEncoder.pools == [3, 3]
+
+
 def test_call_llm_has_no_reranker_field_when_off(api):
     assert "reranker" not in _ask(TestClient(api)).json()
 

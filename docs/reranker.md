@@ -28,7 +28,7 @@ The model is downloaded on first use. A GPU is used when available.
 
 ## Latency
 
-Each request logs `reranker model=… pool=… final=… seconds=…`. When reranking ran, the `/call_llm` response has a `reranker` field with `model`, `pool_size`, `final_size`, `seconds` and `fallback`. On the legacy path the chain retrieves twice per question (sources and prompt context); the scores are cached, so the model runs once.
+Each request logs `reranker model=… pool=… final=… seconds=…`. When reranking ran, the `/call_llm` response has a `reranker` field with `model`, `pool_size`, `final_size`, `seconds` and `fallback`. On the legacy path the chain retrieves twice per question (sources and prompt context); scores are reused within the request, so the model runs once.
 
 ## Tests
 
