@@ -2,7 +2,7 @@
 
 A cross-encoder reads the question and one candidate chunk together and scores how well they match. It is more precise than the vector or BM25 ranking, but slower, so it only re-sorts a candidate pool.
 
-Off by default. With `RETRIEVER_RERANKER_MODEL` set, the configured search (similarity or hybrid, including the role filter) fetches the candidate pool, the cross-encoder re-sorts it and the best documents go to the model. Settings are read per request.
+Off by default. With `RETRIEVER_RERANKER_MODEL` set, the configured search (similarity or hybrid, including the role filter) fetches the candidate pool, the cross-encoder re-sorts it and the best documents go to the model. Settings are read per request. On the MCP path the document access policy also runs on the candidates, before the cross-encoder sees them.
 
 | Variable | Default | Meaning |
 |---|---|---|

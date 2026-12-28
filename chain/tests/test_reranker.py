@@ -245,3 +245,56 @@ def test_startup_fails_on_an_unknown_model(api, monkeypatch):
     with pytest.raises(ValueError, match="org/unknown"):
         with TestClient(api):
             pass
+
+
+@pytest.mark.asyncio
+async def test_mcp_document_policy_runs_before_the_reranker(corpus, monkeypatch, tmp_path):
+    from mcp_integration.config import MCPConfig
+    from mcp_integration.execution import answer_with_mcp
+    from mcp_integration.identity import Identity
+
+    masked = tmp_path / "masked"
+    monkeypatch.setattr(retriever_module, "VECTORDB_DIR", str(masked))
+    monkeypatch.setattr(retriever_module, "INDEX_NAME", INDEX)
+    general = TAG_BITMASK_MAPPING["General"]
+    legal = TAG_BITMASK_MAPPING["Legal & Compliance"]
+    # A General user gets no Chroma filter; only the MCP policy denies Legal.
+    _store(masked, [{"category_bitmask": m} for m in (general, general, legal)])
+    monkeypatch.setenv("RETRIEVER_TOP_K", "2")
+    monkeypatch.setenv("DISABLE_QUERY_REFINEMENT", "true")
+    _enable(monkeypatch, pool=3)
+    real = retriever_module.create_retriever
+    monkeypatch.setattr(
+        retriever_module,
+        "create_retriever",
+        lambda **kwargs: real(existing_embeddings=PrinterEmbeddings(), **kwargs),
+    )
+    request = types.SimpleNamespace(
+        question=QUESTION, retrieval="context", prompt_key="SOURCE",
+        used_model="openai", chat_history=[],
+    )
+
+    with patch("handle_llms.load_llm_model", return_value=_model()), \
+         patch("mcp_integration.execution.run_tool_loop", return_value=_answer()):
+        result = await answer_with_mcp(request, Identity("alice", ("General",)), MCPConfig(servers=[]))
+
+    assert FakeCrossEncoder.pools == [2]
+    assert not any(ERROR_CODE in doc for doc in result["relevant_documents"])
+
+
+def _answer():
+    from langchain_core.messages import AIMessage
+
+    return AIMessage(content="done")
+
+
+def test_failed_scoring_still_reports_the_time_it_took(corpus, monkeypatch):
+    clock = iter([10.0, 10.25])
+    monkeypatch.setattr(reranker_module.time, "perf_counter", lambda: next(clock))
+    _enable(monkeypatch)
+    FakeCrossEncoder.fails = True
+
+    with reranker_module.collect_stats() as calls:
+        _retrieve()
+
+    assert calls[0]["fallback"] is True and calls[0]["seconds"] == 0.25

@@ -12,7 +12,7 @@ import os
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Iterator, Optional
+from typing import Any, Callable, Iterator, Optional
 
 from langchain_core.callbacks import CallbackManagerForRetrieverRun
 from langchain_core.documents import Document
@@ -88,17 +88,16 @@ def load_model(model: str) -> Any:
         return loaded
 
 
-def _score(model: str, query: str, docs: list[Document]) -> tuple[list[float], float]:
+def _score(model: str, query: str, docs: list[Document]) -> tuple[list[float], bool]:
+    """Scores per document, and whether this request had already computed them."""
     request = _request.get()
     key = (model, query, tuple(doc.page_content for doc in docs))
     if request is not None and key in request.scores:
-        return request.scores[key], 0.0
-    started = time.perf_counter()
+        return request.scores[key], True
     scores = [float(s) for s in load_model(model).predict([(query, doc.page_content) for doc in docs])]
-    seconds = time.perf_counter() - started
     if request is not None:
         request.scores[key] = scores
-    return scores, seconds
+    return scores, False
 
 
 def rerank(settings: RerankerSettings, query: str, docs: list[Document]) -> list[Document]:
@@ -108,8 +107,10 @@ def rerank(settings: RerankerSettings, query: str, docs: list[Document]) -> list
     seconds = 0.0
     ranked = docs
     if docs:
+        cached = False
+        started = time.perf_counter()
         try:
-            scores, seconds = _score(settings.model, query, docs)
+            scores, cached = _score(settings.model, query, docs)
             # Stable sort: ties keep the retrieval order.
             ranked = [docs[i] for i in sorted(range(len(docs)), key=lambda i: -scores[i])]
         except Exception as exc:  # noqa: BLE001 -- reranking must never fail a request
@@ -118,6 +119,8 @@ def rerank(settings: RerankerSettings, query: str, docs: list[Document]) -> list
                 _fallbacks += 1
                 count = _fallbacks
             logger.warning("reranker_fallback model=%s count=%d error=%s", settings.model, count, exc)
+        # A failed scoring call cost its time too.
+        seconds = 0.0 if cached else time.perf_counter() - started
     final = ranked[: settings.final_size]
     logger.info(
         "reranker model=%s pool=%d final=%d seconds=%.3f fallback=%s",
@@ -137,11 +140,16 @@ class RerankingRetriever(BaseRetriever):
 
     base: BaseRetriever
     settings: Any
+    # Access policy a caller applies on top of the search filter; it must run
+    # before scoring so denied documents neither reach the model nor take a slot.
+    permit: Optional[Callable[[list[Document]], list[Document]]] = None
 
     def _get_relevant_documents(
         self, query: str, *, run_manager: CallbackManagerForRetrieverRun
     ) -> list[Document]:
         docs = self.base.invoke(query, config={"callbacks": run_manager.get_child()})
+        if self.permit is not None:
+            docs = self.permit(docs)
         return rerank(self.settings, query, docs)
 
 

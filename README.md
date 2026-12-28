@@ -51,7 +51,15 @@ Retrieval is dense vector similarity by default. `RETRIEVER_SEARCH_TYPE=hybrid` 
 
 ## Optional reranking
 
-`RETRIEVER_RERANKER_MODEL` enables a cross-encoder that re-sorts a larger candidate pool before the documents reach the model. It is off by default and needs an optional dependency. See [reranking](docs/reranker.md).
+`RETRIEVER_RERANKER_MODEL` enables a cross-encoder that re-sorts a larger candidate pool before the documents reach the model. It is off by default and needs an optional dependency.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `RETRIEVER_RERANKER_MODEL` | empty (off) | Hugging Face cross-encoder, optionally `name@revision` to pin the weights |
+| `RETRIEVER_RERANKER_POOL_SIZE` | `50` | Candidates retrieved for the reranker |
+| `RETRIEVER_RERANKER_TOP_K` | `RETRIEVER_TOP_K` | Documents kept after reranking; at most the pool size |
+
+See [reranking](docs/reranker.md).
 
 ## Optional ingestion gate
 
