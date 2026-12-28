@@ -4,6 +4,7 @@ from langchain_ollama import OllamaEmbeddings
 from langchain_chroma import Chroma
 
 from hybrid_retriever import HybridRetriever
+from reranker import RerankingRetriever, load_model, reranker_settings
 
 load_dotenv()
 EMBEDDING_SOURCE = os.environ.get("EMBEDDING_SOURCE")  # "ollama" or "openai"
@@ -65,7 +66,19 @@ def _exclude_quarantined(where):
 
 
 def _search_retriever(vectorstore, k: int, where: dict = None):
-    """Retriever for the configured search type; ``where`` is the role filter (None = no filter)."""
+    """Retriever for the configured search type; ``where`` is the role filter (None = no filter).
+
+    With a reranker, the search returns its candidate pool and the reranker
+    keeps the final documents.
+    """
+    settings = reranker_settings(k)
+    if settings is None:
+        return _base_retriever(vectorstore, k, where)
+    load_model(settings.model)  # fail here: errors during invoke are swallowed by the chain
+    return RerankingRetriever(base=_base_retriever(vectorstore, settings.pool_size, where), settings=settings)
+
+
+def _base_retriever(vectorstore, k: int, where: dict = None):
     where = _exclude_quarantined(where)
     if retriever_search_type() == "hybrid":
         return HybridRetriever(

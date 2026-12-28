@@ -49,6 +49,10 @@ The chain service can connect to MCP servers over Streamable HTTP or stdio and u
 
 Retrieval is dense vector similarity by default. `RETRIEVER_SEARCH_TYPE=hybrid` adds BM25 keyword search and fuses both rankings, which helps with exact terms such as error codes or product numbers. See [hybrid retrieval](docs/hybrid-retrieval.md).
 
+## Optional reranking
+
+`RETRIEVER_RERANKER_MODEL` enables a cross-encoder that re-sorts a larger candidate pool before the documents reach the model. It is off by default and needs an optional dependency. See [reranking](docs/reranker.md).
+
 ## Optional ingestion gate
 
 `INGESTION_GATE_ENABLED=true` makes the loader check each new chunk against similar stored chunks. Chunks that contradict existing content (different numbers or negation) are quarantined, so the retriever never returns them, or rejected. Re-uploading an identical document stores nothing twice. Decisions, reasons and cost appear in the upload job status. The gate is off by default.

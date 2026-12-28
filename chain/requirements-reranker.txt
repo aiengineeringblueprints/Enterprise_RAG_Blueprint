@@ -1,0 +1,2 @@
+# Optional: cross-encoder reranking (RETRIEVER_RERANKER_MODEL). Pulls in torch.
+sentence-transformers>=5.5

@@ -2,6 +2,7 @@ import os
 import uvicorn
 import logging
 import asyncio
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Header
 from pydantic import BaseModel, Field, model_validator
 from typing import Union, List, Literal
@@ -9,12 +10,24 @@ from prompts.promt_manager import PromptKey
 from check_answers_llm import check_answer_with_second_llm, check_answer_with_keywords
 from handle_llms import call_llm
 from guardrails_manager import ensure_input_allowed
+import reranker
 
 
 LLM_SOURCE_ANSWER = os.getenv("LLM_SOURCE_ANSWER")
 LLM_SOURCE_CHECK = os.getenv("LLM_SOURCE_CHECK")
 
-app = FastAPI()
+@asynccontextmanager
+async def lifespan(_app):
+    """Fail at startup on reranker settings that would fail every request."""
+    from handle_llms import retriever_top_k
+
+    settings = reranker.reranker_settings(retriever_top_k())
+    if settings is not None:
+        reranker.load_model(settings.model)
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
 
 class HealthResponse(BaseModel):
     status: str
@@ -91,19 +104,24 @@ async def call_llm_endpoint(request: QuestionRequest, authorization: str | None 
                 else:
                     chat_history_dicts.append(msg)
 
-        result, relevant_documents, prompt_key_result = call_llm(
-            question=request.question,
-            prompt_key=prompt_key,
-            used_model=request.used_model if request.used_model else LLM_SOURCE_ANSWER,
-            show_sources=request.show_sources,
-            user_roles=request.user_roles if request.user_roles else ["General"],
-            chat_history=chat_history_dicts,
-        )
-        return {
+        with reranker.collect_stats() as reranks:
+            result, relevant_documents, prompt_key_result = call_llm(
+                question=request.question,
+                prompt_key=prompt_key,
+                used_model=request.used_model if request.used_model else LLM_SOURCE_ANSWER,
+                show_sources=request.show_sources,
+                user_roles=request.user_roles if request.user_roles else ["General"],
+                chat_history=chat_history_dicts,
+            )
+        response = {
             "result": result,
             "relevant_documents": relevant_documents,
             "prompt_key": prompt_key_result.value if hasattr(prompt_key_result, "value") else str(prompt_key_result)
         }
+        stats = reranker.summarize(reranks)
+        if stats:
+            response["reranker"] = stats
+        return response
     except HTTPException:
         raise
     except Exception as e:
@@ -142,7 +160,12 @@ async def call_mcp_endpoint(request: QuestionRequest, authorization: str | None)
                 "used_model": request.used_model or LLM_SOURCE_ANSWER,
                 "user_roles": list(identity.roles),
             })
-            return await answer_with_mcp(normalized, identity, config)
+            with reranker.collect_stats() as reranks:
+                response = await answer_with_mcp(normalized, identity, config)
+            stats = reranker.summarize(reranks)
+            if stats:
+                response["reranker"] = stats
+            return response
     except HTTPException:
         raise
     except TimeoutError:
