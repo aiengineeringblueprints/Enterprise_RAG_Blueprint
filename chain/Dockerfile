@@ -13,6 +13,11 @@ ENV PYTHONUNBUFFERED=1
 COPY requirements.txt .
 RUN python -m pip install -r requirements.txt
 
+# Optional cross-encoder reranking: --build-arg INSTALL_RERANKER=true (adds torch).
+ARG INSTALL_RERANKER=false
+COPY requirements-reranker.txt .
+RUN if [ "$INSTALL_RERANKER" = "true" ]; then python -m pip install -r requirements-reranker.txt; fi
+
 RUN opentelemetry-bootstrap -a install
 
 WORKDIR /app

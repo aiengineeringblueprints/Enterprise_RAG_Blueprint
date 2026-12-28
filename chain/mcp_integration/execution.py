@@ -135,6 +135,7 @@ async def answer_with_mcp(request, identity: Identity, config: MCPConfig):
     from load_chain import format_docs
     from prompts.promt_manager import PromptManager
     from query_refinement import refine_query
+    from reranker import RerankingRetriever
     from retriever import create_retriever
 
     request_id = uuid.uuid4().hex
@@ -149,9 +150,18 @@ async def answer_with_mcp(request, identity: Identity, config: MCPConfig):
             similarity_threshold=_parse_float(RETRIEVER_SIMILARITY_THRESHOLD),
             user_roles=list(identity.roles),
         )
-        retrieved = await retriever.ainvoke(query)
-        found = permitted_documents(retrieved, identity)
-        audit(request_id, "document_policy", allowed=len(found), denied=len(retrieved) - len(found))
+        denied = 0
+
+        def permit(candidates):
+            nonlocal denied
+            allowed = permitted_documents(candidates, identity)
+            denied += len(candidates) - len(allowed)
+            return allowed
+
+        if isinstance(retriever, RerankingRetriever):
+            retriever.permit = permit
+        found = permit(await retriever.ainvoke(query))
+        audit(request_id, "document_policy", allowed=len(found), denied=denied)
         docs.extend(d for d in found if d not in docs)
         return found
 
