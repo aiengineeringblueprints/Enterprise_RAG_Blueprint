@@ -252,6 +252,7 @@ async def test_mcp_document_policy_runs_before_the_reranker(corpus, monkeypatch,
     from mcp_integration.config import MCPConfig
     from mcp_integration.execution import answer_with_mcp
     from mcp_integration.identity import Identity
+    from prompts.promt_manager import PromptKey
 
     masked = tmp_path / "masked"
     monkeypatch.setattr(retriever_module, "VECTORDB_DIR", str(masked))
@@ -270,7 +271,7 @@ async def test_mcp_document_policy_runs_before_the_reranker(corpus, monkeypatch,
         lambda **kwargs: real(existing_embeddings=PrinterEmbeddings(), **kwargs),
     )
     request = types.SimpleNamespace(
-        question=QUESTION, retrieval="context", prompt_key="SOURCE",
+        question=QUESTION, retrieval="context", prompt_key=PromptKey.SOURCE,
         used_model="openai", chat_history=[],
     )
 
